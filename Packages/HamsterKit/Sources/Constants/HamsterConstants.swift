@@ -9,8 +9,69 @@ import Foundation
 
 /// Hamster 应用常量
 public enum HamsterConstants {
+  /// 原本写死的 AppGroup ID
+  public static let defaultAppGroupName = "group.dev.fuxiao.app.Hamster"
+
   /// AppGroup ID
-  public static let appGroupName = "group.dev.fuxiao.app.Hamster"
+  /// 重新签名（例如全能签）后，证书给的 App Group 名字可能跟原本不同。
+  /// 这里先读安装包里的 embedded.mobileprovision，用证书实际给的名字；读不到才用原本的名字。
+  public static let appGroupName: String = resolveAppGroupName()
+
+  /// 当前签名是否真的能拿到 App Group 共享目录
+  public static var isAppGroupAvailable: Bool {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) != nil
+  }
+
+  /// App Group 共享目录；拿不到时退回 App 自己的 Documents 目录，避免闪退
+  public static var appGroupContainerURL: URL {
+    if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName) {
+      return url
+    }
+    let fallback = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("AppGroupFallback", isDirectory: true)
+    try? FileManager.default.createDirectory(at: fallback, withIntermediateDirectories: true)
+    return fallback
+  }
+
+  private static func resolveAppGroupName() -> String {
+    // 原本的名字能用，就直接用
+    if FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: defaultAppGroupName) != nil {
+      return defaultAppGroupName
+    }
+    // 键盘扩展的 Bundle 在 PlugIns 里面，App 本体的描述文件也试一下
+    var candidates: [URL] = []
+    if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+      candidates.append(url)
+    }
+    let mainAppURL = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+    candidates.append(mainAppURL.appendingPathComponent("embedded.mobileprovision"))
+
+    for url in candidates {
+      guard let groups = appGroups(inProvisionAt: url) else { continue }
+      // 优先用能真正打开的
+      if let usable = groups.first(where: {
+        !$0.contains("*") && FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
+      }) {
+        return usable
+      }
+    }
+    return defaultAppGroupName
+  }
+
+  private static func appGroups(inProvisionAt url: URL) -> [String]? {
+    guard let data = try? Data(contentsOf: url),
+          let raw = String(data: data, encoding: .isoLatin1),
+          let start = raw.range(of: "<?xml"),
+          let end = raw.range(of: "</plist>", range: start.lowerBound ..< raw.endIndex)
+    else { return nil }
+    let plistString = String(raw[start.lowerBound ..< end.upperBound])
+    guard let plistData = plistString.data(using: .isoLatin1),
+          let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+          let entitlements = plist["Entitlements"] as? [String: Any],
+          let groups = entitlements["com.apple.security.application-groups"] as? [String]
+    else { return nil }
+    return groups
+  }
 
   /// iCloud ID
   public static let iCloudID = "iCloud.dev.fuxiao.app.hamsterapp"

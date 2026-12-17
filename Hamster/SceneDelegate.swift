@@ -20,6 +20,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
       window.rootViewController = HamsterAppDependencyContainer.shared.makeRootController()
       self.window = window
       window.makeKeyAndVisible()
+      showAppGroupWarningIfNeeded(on: window)
     }
 
     /// 外部导入 zip 文件
@@ -125,5 +126,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
     // Called as the scene transitions from the foreground to the background.
     // Use this method to save data, release shared resources, and store enough scene-specific state information
     // to restore the scene back to its current state.
+  }
+
+  /// 证书不支持 App Group 时提示（App 不闪退，但键盘读不到 App 部署的方案）
+  private func showAppGroupWarningIfNeeded(on window: UIWindow) {
+    guard !HamsterConstants.isAppGroupAvailable else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+      let alert = UIAlertController(
+        title: "证书不支持 App Group",
+        message: "当前签名证书没有可用的 App Group（应用组），App 可以打开，但键盘可能打不出中文。请换一个支持 App Group 的证书，或在签名工具里开启 App Group 相关选项后重新签名。\n\n当前使用：\(HamsterConstants.appGroupName)",
+        preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "知道了", style: .default))
+      window.rootViewController?.present(alert, animated: true)
+    }
   }
 }
