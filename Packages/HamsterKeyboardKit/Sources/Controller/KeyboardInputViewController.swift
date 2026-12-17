@@ -467,6 +467,36 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     textDocumentProxy.adjustTextPosition(byCharacterOffset: offset)
   }
 
+  /// 删除键上滑：把输入框里的文字全部删掉
+  /// iOS 只让键盘看到光标前后一小段文字，所以先把光标移到最后，再分批往前删。
+  open func deleteAllText() {
+    if !rimeContext.userInputKey.isEmpty {
+      rimeContext.reset()
+    }
+    deleteAllTextBatch(remainingRounds: 300)
+  }
+
+  private func deleteAllTextBatch(remainingRounds: Int) {
+    guard remainingRounds > 0 else { return }
+    let proxy = textDocumentProxy
+
+    if let after = proxy.documentContextAfterInput, !after.isEmpty {
+      proxy.adjustTextPosition(byCharacterOffset: after.utf16.count)
+    }
+
+    let before = proxy.documentContextBeforeInput ?? ""
+    let after = proxy.documentContextAfterInput ?? ""
+    if before.isEmpty && after.isEmpty { return }
+
+    for _ in 0 ..< before.count {
+      proxy.deleteBackward()
+    }
+
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self] in
+      self?.deleteAllTextBatch(remainingRounds: remainingRounds - 1)
+    }
+  }
+
   open func deleteBackward() {
     guard !rimeContext.userInputKey.isEmpty else {
       // 获取光标前后上下文，用于删除需要光标居中的符号
